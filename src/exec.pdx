@@ -388,11 +388,12 @@ module Exec = structure {
         mov r14, rdx;                        // child_decl base
         mov r15, rcx;                        // child_decl_count
         mov rbp, r8;                         // dst base
-        // r9 = dst_max_entries stays in r9 for the overflow gate below
+        mov [rsp], r9;                       // dst_max_entries: r9 dies at the call
 
         // Bump SH_ST_SPAWNS (attempt counter).
         mov rdi, 2;                          // SH_ST_SPAWNS
         call shell_note;
+        mov r9, [rsp];
 
         // Gate: parent non-null.
         cmp r12, 0;
@@ -509,7 +510,7 @@ module Exec = structure {
 
       en_nc_done_ok:
         xor rax, rax;                        // EX_OK (0)
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
+        add rsp, 8;
         pop r15;
         pop r14;
         pop r13;
@@ -522,7 +523,7 @@ module Exec = structure {
         mov rdi, 4;                          // SH_ST_ERRORS
         call shell_note;
         mov rax, 0xFFFFEC21;                 // EX_ERR_BAD_ARGV
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
+        add rsp, 8;
         pop r15;
         pop r14;
         pop r13;
@@ -535,7 +536,7 @@ module Exec = structure {
         mov rdi, 4;
         call shell_note;
         mov rax, 0xFFFFEC24;                 // EX_ERR_MISSING_CAP
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
+        add rsp, 8;
         pop r15;
         pop r14;
         pop r13;
@@ -548,7 +549,7 @@ module Exec = structure {
         mov rdi, 4;
         call shell_note;
         mov rax, 0xFFFFEC25;                 // EX_ERR_WIDENING
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
+        add rsp, 8;
         pop r15;
         pop r14;
         pop r13;
@@ -561,7 +562,7 @@ module Exec = structure {
         mov rdi, 4;
         call shell_note;
         mov rax, 0xFFFFEC26;                 // EX_ERR_SIDECAR_FULL
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
+        add rsp, 8;
         pop r15;
         pop r14;
         pop r13;
@@ -1433,7 +1434,6 @@ module Exec = structure {
 
         // Return exit code.
         mov rax, r15;
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
         pop r15; pop r14; pop r13; pop r12; pop rbx;
         ret;
 
@@ -1450,7 +1450,6 @@ module Exec = structure {
         mov rdi, 4;                          // SH_ST_ERRORS
         call shell_note;
         mov rax, 0xFFFFEC29;                 // EX_ERR_FORK_FAIL
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
         pop r15; pop r14; pop r13; pop r12; pop rbx;
         ret;
 
@@ -1464,7 +1463,6 @@ module Exec = structure {
         mov rdi, 4;
         call shell_note;
         mov rax, 0xFFFFEC23;                 // EX_ERR_WAIT_FAIL
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
         pop r15; pop r14; pop r13; pop r12; pop rbx;
         ret;
 
@@ -1484,7 +1482,6 @@ module Exec = structure {
         mov rdi, 4;                          // SH_ST_ERRORS
         call shell_note;
         mov rax, 0xFFFFEC2A;                 // EX_ERR_RECONCILE_FAIL
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
         pop r15; pop r14; pop r13; pop r12; pop rbx;
         ret;
 
@@ -1494,7 +1491,6 @@ module Exec = structure {
         mov rdi, 4;
         call shell_note;
         mov rax, 0xFFFFEC28;                 // EX_ERR_AUDIT_BEGIN_FAIL
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
         pop r15; pop r14; pop r13; pop r12; pop rbx;
         ret;
 
@@ -1502,7 +1498,6 @@ module Exec = structure {
         // exec_narrow_child_caps already bumped SH_ST_ERRORS.
         // Return its sentinel verbatim (EX_ERR_MISSING_CAP /
         // EX_ERR_WIDENING / EX_ERR_SIDECAR_FULL / EX_ERR_BAD_ARGV).
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
         pop r15; pop r14; pop r13; pop r12; pop rbx;
         ret;
 
@@ -1517,7 +1512,6 @@ module Exec = structure {
         mov rdi, 4;                          // SH_ST_ERRORS
         call shell_note;
         mov rax, r15;
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
         pop r15; pop r14; pop r13; pop r12; pop rbx;
         ret;
 
@@ -1525,7 +1519,6 @@ module Exec = structure {
         mov rdi, 4;                          // SH_ST_ERRORS
         call shell_note;
         mov rax, 0xFFFFEC21;                 // EX_ERR_BAD_ARGV
-        // (add rsp, 8 removed with sub rsp, 8 above — no stack slots in use)
         pop r15; pop r14; pop r13; pop r12; pop rbx;
         ret
       }

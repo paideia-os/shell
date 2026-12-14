@@ -303,11 +303,9 @@ module LineReader = structure {
   // atomicity of the erase-and-return as close to a single frame as the
   // kernel VFS's write scheduler allows.
   //
-  // Sizing per the paideia-as fingerprint-string convention: strlen 3
-  // + NUL. sys_write consumes lr_redraw_clear_len bytes (3), not the
-  // NUL.
-  pub let lr_redraw_clear     : [u8; 4] = "\r\x1b[K\0"
-  pub let lr_redraw_clear_len : u64     = 3
+  // CR, ESC, '[', 'K' + NUL; sys_write sends lr_redraw_clear_len bytes.
+  pub let lr_redraw_clear     : [u8; 5] = "\r\x1b[K\0"
+  pub let lr_redraw_clear_len : u64     = 4
 
   // ==========================================================================
   // R66.M1-001 (#17): KIND_TTY termios op ordinal mirrors
@@ -915,7 +913,7 @@ module LineReader = structure {
   pub let lr_recall_redraw : (u64, u64) -> () !{mem, sysreg} @{fs} =
     fn (buf: u64) (len: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {fs},
-      justification: "shell.R66.M1-003 (#19): terminal redraw for a recall hit. Three sys_write calls: (1) `\\r ESC[K` (return-to-column-0 + erase-to-end-of-line per ECMA-48 EL 0) from lr_redraw_clear (3 bytes), (2) shell prompt from Shell::sm_prompt_str (2 bytes), (3) the current visible line from buf (len bytes; may be 0 for the down-arrow-past-newest case). Splitting into three calls rather than composing into a stack scratch trades a small increase in syscall count for a simpler body -- kernel-side sys_write already coalesces small writes on the pipe/tty side. Empty-draft (len == 0) still emits (1) and (2) so the user's visible cursor lands on a fresh empty prompt; a `sys_write(fd, buf, 0)` in step (3) is a documented no-op per POSIX write(2). Effect + capability set matches sys_write's own {mem, sysreg} @{fs}. Prologue: 2 callee-save pushes (r12 buf, r13 len) + sub rsp, 8 = 24 bytes; rsp%16==0 at every nested SysV call. Labels prefixed lr_rd_.",
+      justification: "shell.R66.M1-003 (#19): terminal redraw for a recall hit. Three sys_write calls: (1) `\\r ESC[K` (return-to-column-0 + erase-to-end-of-line per ECMA-48 EL 0) from lr_redraw_clear (4 bytes), (2) shell prompt from Shell::sm_prompt_str (2 bytes), (3) the current visible line from buf (len bytes; may be 0 for the down-arrow-past-newest case). Splitting into three calls rather than composing into a stack scratch trades a small increase in syscall count for a simpler body -- kernel-side sys_write already coalesces small writes on the pipe/tty side. Empty-draft (len == 0) still emits (1) and (2) so the user's visible cursor lands on a fresh empty prompt; a `sys_write(fd, buf, 0)` in step (3) is a documented no-op per POSIX write(2). Effect + capability set matches sys_write's own {mem, sysreg} @{fs}. Prologue: 2 callee-save pushes (r12 buf, r13 len) + sub rsp, 8 = 24 bytes; rsp%16==0 at every nested SysV call. Labels prefixed lr_rd_.",
       block: {
         push r12;
         push r13;

@@ -939,6 +939,118 @@ module Builtins = structure {
       }
     }
 
+  // bi_help_line(ptr, len): write `len` bytes then a newline to fd 1.
+  pub let bi_help_line : (u64, u64) -> () !{mem, sysreg} @{fs} =
+    fn (ptr: u64) (len: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {fs},
+      justification: "shell#48: one help output line (name + newline) to stdout; shared by the builtin-table and /bin sections of bi_help.",
+      block: {
+        sub rsp, 8;
+        mov rdx, rsi;
+        mov rsi, rdi;
+        mov rdi, 1;
+        call sys_write;
+        mov rdi, 1;
+        lea rsi, [rip + bi_nl];
+        mov rdx, 1;
+        call sys_write;
+        add rsp, 8;
+        ret
+      }
+    }
+
+  // bi_help(argv_ptr, argc): list the dispatch table's builtins, then /bin.
+  // Always BI_OK: help must work without a filesystem. Borrows Completion's
+  // /bin path and dirent buffer; completion and dispatch never interleave.
+  pub let bi_help : (u64, u64) -> u64 !{mem, sysreg} @{fs} =
+    fn (argv_ptr: u64) (argc: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {fs},
+      justification: "shell#48: help builtin. Prints each runtime builtin name from the dispatch tables, then each /bin entry from sys_getdents. A missing /bin or a malformed record ends the listing without failing the command.",
+      block: {
+        push rbx;                            // builtin index
+        push r12;                            // /bin fd
+        push r13;                            // dirent batch bytes
+        push r14;                            // dirent cursor
+        push r15;                            // current name_len
+
+        xor rbx, rbx;
+      bi_help_bi_head:
+        lea r11, [rip + _bi_count];
+        mov rax, [r11];
+        cmp rbx, rax;
+        jae bi_help_bi_done;
+        lea r11, [rip + _bi_names];
+        mov rdi, [r11 + rbx * 8];
+        lea r11, [rip + _bi_name_lens];
+        mov rsi, [r11 + rbx * 8];
+        call bi_help_line;
+        add rbx, 1;
+        jmp bi_help_bi_head;
+      bi_help_bi_done:
+
+        lea rdi, [rip + cp_bin_path];
+        xor rsi, rsi;                        // O_RDONLY
+        xor rdx, rdx;
+        call sys_open;
+        cmp rax, 32;                         // fd_table_max; also rejects -errno
+        jae bi_help_ok;
+        mov r12, rax;
+
+      bi_help_batch:
+        mov rdi, r12;
+        lea rsi, [rip + _cp_dents_buf];
+        mov rdx, 4096;                       // GETDENTS_IO_MAX
+        call sys_getdents;
+        cmp rax, 0;
+        je  bi_help_close;
+        mov rcx, 4096;
+        cmp rax, rcx;
+        ja  bi_help_close;                   // -errno
+        mov r13, rax;
+        xor r14, r14;
+
+      bi_help_dent:
+        mov rax, r14;
+        add rax, 12;
+        cmp rax, r13;
+        ja  bi_help_batch;                   // batch consumed
+        lea r11, [rip + _cp_dents_buf];
+        lea rax, [r11 + r14 * 1];            // record base
+        xor r15, r15;
+        mov_b r15, [rax + 8];                // name_len, u16 little-endian
+        xor rcx, rcx;
+        mov_b rcx, [rax + 9];
+        shl rcx, 8;
+        or  r15, rcx;
+        cmp r15, 0;
+        je  bi_help_close;                   // terminator record
+        mov rcx, r14;
+        add rcx, 12;
+        add rcx, r15;
+        cmp rcx, r13;
+        ja  bi_help_close;                   // record overruns the batch
+        lea rdi, [rax + 12];
+        mov rsi, r15;
+        call bi_help_line;
+        add r14, 12;
+        add r14, r15;
+        jmp bi_help_dent;
+
+      bi_help_close:
+        mov rdi, r12;
+        call sys_close;
+
+      bi_help_ok:
+        xor rax, rax;                        // BI_OK
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
   // ==========================================================================
   // Job-control rodata + bi_jobs / bi_bg / bi_fg (shell#22 / #23 / #24)
   //
