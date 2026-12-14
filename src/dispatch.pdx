@@ -15,7 +15,7 @@
 //   _bi_names       [u64; BI_TABLE_MAX]   pointer to NUL-terminated name
 //   _bi_name_lens   [u64; BI_TABLE_MAX]   precomputed name length (excl NUL)
 //   _bi_handlers    [u64; BI_TABLE_MAX]   function pointer (u64) -> u64
-//   _bi_count       u64                    populated slots (== 4 at ENH-004)
+//   _bi_count       u64                    populated slots (BI_TABLE_N)
 //
 // Same three-parallel-arrays shape the monorepo's canonical dispatch
 // uses at src/user/dispatch.pdx:71-74 (builtin_names / builtin_handlers
@@ -101,7 +101,7 @@ module Dispatch = structure {
   // Table caps
   // ==========================================================================
   pub let BI_TABLE_MAX : u64 = 16
-  pub let BI_TABLE_N   : u64 = 5         // cd, exit, export, pwd, help (shell#29-help)
+  pub let BI_TABLE_N   : u64 = 8         // cd, exit, export, pwd, help, jobs, bg, fg
 
   // ==========================================================================
   // Dispatcher return-code sentinel (part of the 0xFFFFECEx band; the
@@ -212,9 +212,9 @@ module Dispatch = structure {
   //
   // Signature: dispatch_init : () -> () !{mem} @{}
   //
-  // Populate the five runtime-loaded slots with (name_ptr, name_len,
+  // Populate the BI_TABLE_N runtime-loaded slots with (name_ptr, name_len,
   // handler_ptr) triples in the fixed order cd / exit / export / pwd /
-  // help. Sets _bi_count = 5. Then calls bi_env_reset to clear the
+  // help / jobs / bg / fg. Then calls bi_env_reset to clear the
   // shell-local env table (fresh startup / session reset invariant).
   //
   // Order note: `help` lands at index 4 (last) so pre-existing callers
@@ -237,7 +237,7 @@ module Dispatch = structure {
   pub let dispatch_init : () -> () !{mem} @{} =
     fn () -> unsafe {
       effects: {mem}, capabilities: {},
-      justification: "shell.ENH-004 (#31) + shell#29-help: populate the runtime-loaded builtin dispatch table at startup. Loads (name_ptr, name_len, handler_ptr) for cd/exit/export/pwd at indices 0..3 (ENH-004) and help at index 4 (shell#29-help), then sets _bi_count = 5. Calls bi_env_reset (from Builtins) to clear the shell-local env table so the first `export` lands at slot 0. Table populated at runtime rather than statically because paideia-as does not support address-of-symbol in static array initializers (same reason monorepo dispatch_init at src/user/dispatch.pdx:104 uses this idiom). r11 as .bss LEA scratch, rax for name/handler pointer staging. `sub rsp, 8` prologue aligns rsp%16==0 for the single nested `call bi_env_reset`; matched `add rsp, 8` before ret. Labels prefixed bi_di_ (none needed -- linear body).",
+      justification: "shell.ENH-004 (#31) + shell#29-help: populate the runtime-loaded builtin dispatch table at startup. Loads (name_ptr, name_len, handler_ptr) for cd/exit/export/pwd at indices 0..3 (ENH-004) and help at index 4 (shell#29-help), then jobs/bg/fg at 5..7 (R73) and sets _bi_count = BI_TABLE_N. Calls bi_env_reset (from Builtins) to clear the shell-local env table so the first `export` lands at slot 0. Table populated at runtime rather than statically because paideia-as does not support address-of-symbol in static array initializers (same reason monorepo dispatch_init at src/user/dispatch.pdx:104 uses this idiom). r11 as .bss LEA scratch, rax for name/handler pointer staging. `sub rsp, 8` prologue aligns rsp%16==0 for the single nested `call bi_env_reset`; matched `add rsp, 8` before ret. Labels prefixed bi_di_ (none needed -- linear body).",
       block: {
         sub rsp, 8;                          // align rsp % 16 for bi_env_reset call
 
