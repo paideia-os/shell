@@ -4,6 +4,10 @@ All notable changes to this project. The format follows Keep a
 Changelog conventions; the project follows Semantic Versioning per
 `design/tooling/plan.md` §6.
 
+## Unreleased
+
+- `EX_ERR_*` in `shell.pdx` and `TOK_RECORD_SIZE` in `tokenizer.pdx` are private (`exec.pdx` and `lexer.pdx` own the public names), so strict binding links one definition (paideia-os#2740).
+
 ## 0.2.0 — R73 job-control + shell#25 tab completion + shell#32 close
 
 **Job control (partial) — shell#22 / #23 / #24.**

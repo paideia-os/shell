@@ -118,7 +118,7 @@ module Tokenizer = structure {
   // length. Kept as a power of two so the byte-offset compute is a
   // single `shl r10, 4` (no imul needed).
   // ==========================================================================
-  pub let TOK_RECORD_SIZE : u64 = 16
+  let TOK_RECORD_SIZE : u64 = 16
 
   // ==========================================================================
   // Return-code band 0xFFFFEB0x (R106 Tokenizer)

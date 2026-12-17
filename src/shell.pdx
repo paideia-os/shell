@@ -146,9 +146,9 @@ module Shell = structure {
   pub let EX_ERR_MISSING_CAP       : u64 = 0xFFFFEC24   // narrow_child_caps: child needs KIND parent lacks
   pub let EX_ERR_WIDENING          : u64 = 0xFFFFEC25   // narrow_child_caps: child asks for rights parent lacks
   pub let EX_ERR_SIDECAR_FULL      : u64 = 0xFFFFEC26   // narrow_child_caps: dst < child_decl_count
-  pub let EX_ERR_ARGV_OVERFLOW     : u64 = 0xFFFFEC27   // ENH-005: build_argv_ptrs argc >= EX_ARGV_PTRS_MAX
-  pub let EX_ERR_AUDIT_BEGIN_FAIL  : u64 = 0xFFFFEC28   // ENH-005: command_record_begin returned non-zero (D3 gate)
-  pub let EX_ERR_FORK_FAIL         : u64 = 0xFFFFEC29   // shell#44: sys_fork returned negative errno (kernel OOM)
+  let EX_ERR_ARGV_OVERFLOW     : u64 = 0xFFFFEC27   // ENH-005: build_argv_ptrs argc >= EX_ARGV_PTRS_MAX
+  let EX_ERR_AUDIT_BEGIN_FAIL  : u64 = 0xFFFFEC28   // ENH-005: command_record_begin returned non-zero (D3 gate)
+  let EX_ERR_FORK_FAIL         : u64 = 0xFFFFEC29   // shell#44: sys_fork returned negative errno (kernel OOM)
 
   // Lexer errors (0xFFFFECCx) -- ENH-002 (#29). Authoritative
   // definitions in src/lexer.pdx; mirrored here for the same reason
