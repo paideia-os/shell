@@ -4,8 +4,10 @@ All notable changes to this project. The format follows Keep a
 Changelog conventions; the project follows Semantic Versioning per
 `design/tooling/plan.md` §6.
 
-## Unreleased
+## 0.3.0 — 2026-12-20
 
+- Process-group tracking, exec-time capability reconciliation, `KIND_TTY` read path, `link.ld` names the paideia-os extent gate.
+- `bi_help` builtin; `BI_TABLE_N = 8` (jobs/bg/fg); `exec_narrow_child_caps` frame and redraw length fixed.
 - `EX_ERR_*` in `shell.pdx` and `TOK_RECORD_SIZE` in `tokenizer.pdx` are private (`exec.pdx` and `lexer.pdx` own the public names), so strict binding links one definition (paideia-os#2740).
 
 ## 0.2.0 — R73 job-control + shell#25 tab completion + shell#32 close
