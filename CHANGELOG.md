@@ -4,6 +4,12 @@ All notable changes to this project. The format follows Keep a
 Changelog conventions; the project follows Semantic Versioning per
 `design/tooling/plan.md` §6.
 
+## 0.4.0 — 2026-12-20
+
+- Syscall numbers come from paideia-os's `KernelIface`; the 16 `SYS_*` copies in `syscall.pdx` and `main.pdx`'s raw sysnos are gone (paideia-os#2814). A link needs `kernel_iface.o`; `tools/build.sh` finds it like `cat` does.
+- `sys_yield` issues `SYS_SCHED_YIELD`. The copy said 5, which the kernel never dispatched, so the `KIND_TTY` read loop would have spun on `-ENOSYS` instead of yielding; nothing binds that cap yet, so the loop never ran (paideia-os#2917).
+- `sys_sigaction` (117, the kernel's `sched_stats`) and `sys_exec_reconcile_caps` (118, not dispatched) are gone. Nothing called the first; `exec_reconcile_publish` always took the `-ENOSYS` fallback of the second, which is now its body.
+
 ## 0.3.0 — 2026-12-20
 
 - Process-group tracking, exec-time capability reconciliation, `KIND_TTY` read path, `link.ld` names the paideia-os extent gate.

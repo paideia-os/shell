@@ -195,14 +195,13 @@ Syscall::sys_chdir(path, path_len_hint)      -> u64   SC+ ID 85
 Syscall::sys_getcwd(buf, cap)                -> u64   SC+ ID 86
 ```
 
-The nine sysno constants are exported as `pub let SYS_READ : u64 = 0`
-etc. — a single point of authority for the SC+ IDs across the shell
-repo, so a future kernel-side renumbering (unlikely: the SC+ table is
-frozen post-R15.M4 with §"IDs are negotiable" latitude only) is a
-single-file change here rather than an N-callsite grep across every
-consumer. The canonical authoritative table lives in the paideia-os
-monorepo at `design/user/syscall-table.md`; this module mirrors the
-subset the shell needs.
+The wrappers name their sysnos from paideia-os's generated `KernelIface`
+module (`SYS_READ`, ...; paideia-os `design/user/kernel-iface.md`), so
+the shell keeps no copy of the kernel's numbers and a link needs
+`kernel_iface.o`. The local copies this replaced (paideia-os#2814)
+had drifted: `SYS_YIELD` was 5 and `SYS_EXEC_RECONCILE_CAPS` 118,
+neither dispatched, and `SYS_SIGACTION` was 117, the kernel's
+`sched_stats`.
 
 ### 2a.3 Calling convention
 

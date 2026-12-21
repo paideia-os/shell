@@ -24,21 +24,11 @@
 // SYSCALL SUBSTRATE
 // =============================================================================
 //
-// R106-CROSS-001 (assumed landed) provides the SC+ sysno floor. To
-// keep this M1 landing site self-contained -- and independent of the
-// v1.0 Syscall module at src/syscall.pdx which still targets the
-// pre-R106 sysno mapping -- Main inlines the three SC+ ids the
-// dispatch loop needs at the point of use:
-//
-//   SC+ 0   read   (line reader, byte-at-a-time)
-//   SC+ 1   write  (prompt + echo-back)
-//   SC+ 60  exit   (`exit` builtin, EOF terminate)
-//
-// All three follow the SysV -> SYSCALL passthrough convention
-// (arity <= 3, no rcx->r10 shuffle needed). Each is wrapped in a
-// local leaf function so the SC+ id appears at ONE emission site
-// per syscall -- drift against the frozen SC+ table is caught at a
-// single point.
+// Main issues its three syscalls (SYS_READ for the line reader,
+// SYS_WRITE for prompt and echo-back, SYS_EXIT) itself, so this landing
+// site does not depend on the Syscall module. The numbers are
+// paideia-os KernelIface names. All three pass SysV arguments straight
+// through (arity <= 3, no rcx->r10 shuffle).
 //
 // =============================================================================
 // STORAGE
@@ -145,7 +135,7 @@ module Main = structure {
         xor rdi, rdi;                        // fd = 0
         mov rsi, r15;                        // buf = write_ptr
         mov rdx, 1;                          // count = 1
-        mov rax, 0;                          // SC+ sys_read
+        mov rax, SYS_READ;
         syscall;
 
         // rax <= 0: EOF or error -- stop.
@@ -188,7 +178,7 @@ module Main = structure {
       effects: {mem, sysreg}, capabilities: {fs},
       justification: "R106.M1 (paideia-os/shell#2341): thin sys_write (SC+ 1) wrapper. Arity 3, no rcx->r10 shuffle. Kept as a shared call target so the prompt-emit and echo-back sites in _start share ONE emission of the SC+ id -- any drift against the frozen SC+ table is caught at a single point. Leaf function; syscall clobbers rcx and r11 (both SysV caller-save, harmless).",
       block: {
-        mov rax, 1;                          // SC+ sys_write
+        mov rax, SYS_WRITE;
         syscall;
         ret
       }
@@ -208,7 +198,7 @@ module Main = structure {
       effects: {sysreg}, capabilities: {sched},
       justification: "R106.M1 (paideia-os/shell#2341): sys_exit (SC+ 60) wrapper. Arity 1, no shuffle. Never returns on the CPU side -- the kernel tears the task down and the `ret` here is unreachable at runtime, present only to satisfy paideia-as's function-shape checker (every function body must end in a return-shaped terminator). Effect drops `mem` relative to sys_read/write (no user-memory touch); sysreg + @{sched} match src/syscall.pdx's v1.0 sys_exit wrapper.",
       block: {
-        mov rax, 60;                         // SC+ sys_exit
+        mov rax, SYS_EXIT;
         syscall;
         ret
       }

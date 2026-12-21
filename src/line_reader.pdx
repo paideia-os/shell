@@ -79,7 +79,7 @@
 //         = 0xFFFFEC35 on an empty ring, never sleeps), so the seam
 //         needs a busy-poll-with-sys_yield around empty polls to
 //         preserve line_reader_read_line's blocking-read contract.
-//         sys_yield (SC+ ID 5) was added to the shell's Syscall floor
+//         sys_yield (SYS_SCHED_YIELD) was added to the shell's Syscall floor
 //         at shell#47 (ENH-001 originally enumerated nine sysnos with
 //         no yield); the wrapper is ready when this seam flips.
 //
@@ -526,7 +526,7 @@ module LineReader = structure {
   // Cap-typed KIND_TTY(read) byte source. Busy-polls
   // sys_cap_invoke(cap_slot, TTY_OP_READ) and folds the TTY_READ_EMPTY
   // sentinel (0xFFFFEC35) back into a yield-and-retry loop via sys_yield
-  // (SC+ ID 5, shell#47) so the caller (lr_read_one_byte) sees the exact
+  // (SYS_SCHED_YIELD, shell#47) so the caller (lr_read_one_byte) sees the exact
   // blocking-read contract the fd-0 path provided. Returns the polled
   // byte value (0..255) once the ring has one -- per paideia-os
   // src/kernel/core/cap/kind_tty.pdx TTY_OP_READ's own return
@@ -544,7 +544,7 @@ module LineReader = structure {
   pub let kind_tty_read_one : (u64) -> u64 !{mem, sysreg} @{fs, cap, sched} =
     fn (cap_slot: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {fs, cap, sched},
-      justification: "shell#46: KIND_TTY(read) migration seam. Loops calling sys_cap_invoke(cap_slot, LR_TTY_OP_READ=6); paideia-os src/kernel/core/cap/kind_tty.pdx TTY_OP_READ returns one polled byte (0..255) or TTY_READ_EMPTY (0xFFFFEC35) since the op is a non-blocking poll of the raw uart rx ring, never a sleeping read. On TTY_READ_EMPTY this helper calls sys_yield (SC+ ID 5, shell#47 floor addition) and retries, which is exactly the busy-poll-with-sys_yield shape design/architecture.md §3.3's own pseudocode block prescribes for preserving line_reader_read_line's blocking-read contract once the cap path is live. Any other return value (0..255) is the polled byte, returned verbatim. Effect/cap set unions sys_cap_invoke's {sysreg} @{cap} with sys_yield's {sysreg} @{sched}; `fs` is retained in the capability set because a caller reasoning about this function's authority footprint alongside its sibling lr_read_one_byte fallback should see the read-adjacent fs authority at a glance (the cap invoke itself does not touch the VFS, but the KIND_TTY row it targets is fs-adjacent per the module's existing @{fs} convention on every other LineReader byte-source function). Prologue: 1 callee-save push (rbx=cap_slot) + sub rsp, 8 = 16 bytes; entry rsp%16==8 + 16 = rsp%16==0 for every nested SysV call. Labels prefixed ktr_.",
+      justification: "shell#46: TTY_OP_READ is a non-blocking poll of the uart rx ring, so on TTY_READ_EMPTY this yields and retries to keep line_reader_read_line's blocking contract (design/architecture.md §3.3). @{fs} matches the sibling byte sources.",
       block: {
         push rbx;
         sub rsp, 8;

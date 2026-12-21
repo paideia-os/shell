@@ -49,7 +49,7 @@
 > ENH-010).
 
 **Current milestone:** R73 — job control (bg/fg/jobs) + tab completion
-**Version:** 0.3.0 (see `CHANGELOG.md`)
+**Version:** 0.4.0 (see `CHANGELOG.md`)
 **Wave plan:** paideia-os `design/roadmap/persistent-home-wave.md` §R106
 **Identity model:** paideia-os `design/user/content-addressed-identity.md`
 

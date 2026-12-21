@@ -20,9 +20,8 @@
 // This module lands the FLOOR only. No caller in the repository is
 // wired up here -- that is ENH-002+. The exit criteria for #28 are:
 //   1. `syscall` instructions appear in `src/`.
-//   2. The ten SC+ IDs the shell needs are named symbolically
-//      (extended from nine at shell#47: SYS_YIELD = 5 added for the
-//      KIND_TTY(read) seam's TTY_READ_EMPTY yield-and-retry loop).
+//   2. The SC+ IDs the shell needs are named symbolically; the names
+//      come from paideia-os's generated KernelIface (paideia-os#2814).
 //   3. Each wrapper compiles clean under paideia-as >= 0.21.
 //   4. The unit fingerprint (`tests/test_syscall_floor.pdx`) proves
 //      the shim shape by exercising `sys_getcwd` + `sys_write` when
@@ -118,79 +117,8 @@
 
 module Syscall = structure {
 
-  // ==========================================================================
-  // SC+ sysno constants
-  //
-  // Frozen at R15.M4 (paideia-os #536) with two later extensions:
-  // R86.M1 landed 85/86 (chdir/getcwd) at paideia-os #1959/#1960; R62
-  // froze the execve ABI (`design/user/execve-abi.md`) so 59 continues
-  // to name the same handler post-argc/argv marshalling. The full
-  // authoritative table lives at `design/user/syscall-table.md`
-  // (paideia-os).
-  //
-  // The shell needs the following eleven wrappers (originally nine per
-  // `design/enhancement-plan.md` §4 Stage 0; extended at shell#44 with
-  // SYS_FORK = 56 for the fork-before-exec landing, and at shell#47 with
-  // SYS_YIELD = 5 for the KIND_TTY(read) seam's yield-and-retry loop):
-  //   0   read     (line_reader: byte-at-a-time TTY read; ENH-007)
-  //   1   write    (line_reader: prompt echo, `write` builtin; ENH-007)
-  //   2   open     (path-search for exec, `.pds` script open; ENH-005)
-  //   3   close    (exec cleanup, `.pds` script close; ENH-005)
-  //   5   yield    (line_reader: TTY_READ_EMPTY busy-poll; #47 -> #46)
-  //   56  fork     (exec: split parent+child before execve; shell#44)
-  //   59  execve   (exec: replace child image with argv[0]; ENH-005)
-  //   60  exit     (Shell::shell_main normal termination; ENH-006)
-  //   61  wait4    (exec: block on child exit code; ENH-005)
-  //   78  getdents (builtin: help /bin auto-enumeration; shell#29-help)
-  //   85  chdir    (builtin: cd; ENH-004)
-  //   86  getcwd   (builtin: pwd, prompt render; ENH-004/006)
-  //
-  // SC+ ID 5 (sys_yield) provenance: the kernel-side substrate exists
-  // as `sched_yield` (paideia-os src/kernel/core/sched/yield.pdx) and
-  // is reachable today via KIND_SCHED_CTX OP_YIELD (op_code=5). Placing
-  // the direct-syscall wrapper at sysno 5 keeps the shell's floor
-  // aligned with the design/architecture.md §3.3 ledger which names
-  // `sys_yield` at SC+ ID 5 as the standard hook the TTY_READ_EMPTY
-  // (0xFFFFEC35) branch needs so the caller's blocking-read contract
-  // is preserved after the KIND_TTY(read) seam swap lands (#46). No
-  // paideia-os design/user/syscall-table.md row exists at ID 5 today
-  // (the frozen R15.M4 table's contiguous 0..4 block ends at
-  // cap_invoke; the shell#47 landing reserves the shell-visible slot
-  // in advance of the kernel-side dispatcher wiring). Until the kernel
-  // dispatch grows a `cmp rdi, 5; je dispatch_yield` arm, callers
-  // invoking sys_yield will observe -ENOSYS (0xFFFFFFFFFFFFFFDA) --
-  // acceptable at the floor-landing tempo because #47 has no in-tree
-  // caller (the #46 KIND_TTY(read) migration is where the wrapper is
-  // first exercised, and that landing pairs a kernel-side dispatch
-  // arm with the wrapper's first call site).
-  // ==========================================================================
-  pub let SYS_READ    : u64 = 0
-  pub let SYS_WRITE   : u64 = 1
-  pub let SYS_OPEN    : u64 = 2
-  pub let SYS_CLOSE   : u64 = 3
-  pub let SYS_CAP_INVOKE : u64 = 4  // shell#46: KIND_TTY(read) migration seam
-  pub let SYS_YIELD   : u64 = 5
-  pub let SYS_FORK    : u64 = 56
-  pub let SYS_EXECVE  : u64 = 59
-  pub let SYS_EXIT    : u64 = 60
-  pub let SYS_WAIT4   : u64 = 61
-  pub let SYS_GETDENTS: u64 = 78
-  pub let SYS_CHDIR   : u64 = 85
-  pub let SYS_GETCWD  : u64 = 86
-  pub let SYS_KILL    : u64 = 95   // R73.M1-001 (paideia-os #1938): SIGSTOP/SIGCONT
-
-  // Wave U (2026-09-13): sys_sigaction / sys_exec_reconcile_caps land at
-  // 117/118 to match the SAME sysnos the monorepo canonical shim
-  // (paideia-os src/user/syscall_shim.pdx) assigns them, so both repos
-  // agree on the wire number ahead of the kernel dispatch arm that a
-  // follow-up wires for each (both are floor-only at this landing --
-  // no `cmp rdi, 117`/`118` arm exists in core/syscall/dispatch.pdx
-  // yet, same staging SYS_YIELD used at shell#47). See paideia-os
-  // syscall_shim.pdx's own Wave U header comment for why 117/118 were
-  // chosen over the issue-originally-proposed 13/96 (both already
-  // claimed: 13 = SYS_DMESG, 96 = sys_sendto).
-  pub let SYS_SIGACTION            : u64 = 117  // paideia-os #2449 / #2454
-  pub let SYS_EXEC_RECONCILE_CAPS  : u64 = 118  // paideia-os/shell#39
+  // Syscall numbers are KernelIface names (paideia-os design/user/kernel-iface.md); a link needs
+  // kernel_iface.o. A copy here drifted: SYS_YIELD was 5, which the kernel never dispatched.
 
   // ==========================================================================
   // sys_read(fd, buf, count) -> u64
@@ -205,7 +133,7 @@ module Syscall = structure {
       effects: {mem, sysreg}, capabilities: {fs},
       justification: "shell.ENH-001 (#28): SC+ ID 0 wrapper. SysV rdi/rsi/rdx pass through unchanged to SYSCALL rdi/rsi/rdx (no arg3 shuffle: arity 3 < 4). Kernel body at paideia-os src/kernel/core/syscall/handlers/sys_read.pdx (landed R15.M4-004). Effect and capability taxonomy match the monorepo canonical shim at src/user/syscall_shim.pdx sys_read: !{mem, sysreg} for the SYSCALL side-effect + memory-touch (kernel writes count bytes into buf) and @{fs} because sys_read is fs-gated by every kernel VFS handler. Leaf function; syscall clobbers rcx/r11 (both SysV caller-save, harmless). Labels: none (linear body).",
       block: {
-        mov rax, 0;
+        mov rax, SYS_READ;
         syscall;
         ret
       }
@@ -223,7 +151,7 @@ module Syscall = structure {
       effects: {mem, sysreg}, capabilities: {fs},
       justification: "shell.ENH-001 (#28): SC+ ID 1 wrapper. SysV rdi/rsi/rdx pass through (arity 3). Kernel body at paideia-os src/kernel/core/syscall/handlers/sys_write.pdx (landed R15.M4-004 #538). Effect and capability set match syscall_shim.pdx sys_write. The shell will invoke this from at least three consumer paths at v2.0: the line reader's prompt echo (ENH-007), the `write`/`echo` builtin bodies (ENH-004/006), and CommandRecord's audit-first pre-flush (ENH-005). Leaf function.",
       block: {
-        mov rax, 1;
+        mov rax, SYS_WRITE;
         syscall;
         ret
       }
@@ -241,7 +169,7 @@ module Syscall = structure {
       effects: {mem, sysreg}, capabilities: {fs},
       justification: "shell.ENH-001 (#28): SC+ ID 2 wrapper. SysV rdi/rsi/rdx pass through (arity 3). Kernel body at paideia-os src/kernel/core/syscall/handlers/sys_open.pdx (landed R16.M3-001). Two shell consumers at v2.0: (a) exec's path-search over the InitCap-seeded PATH cap set (ENH-005) opens each candidate binary path to test existence, (b) Pds.M2's `.pds` script header parser reads the script file's header bytes to populate PdsHeader (ENH-005 substrate integration). Leaf function.",
       block: {
-        mov rax, 2;
+        mov rax, SYS_OPEN;
         syscall;
         ret
       }
@@ -262,7 +190,7 @@ module Syscall = structure {
       effects: {sysreg}, capabilities: {fs},
       justification: "shell.ENH-001 (#28): SC+ ID 3 wrapper. SysV rdi passes through (arity 1). Kernel body at paideia-os src/kernel/core/syscall/handlers/sys_close.pdx (landed R16.M3-002). Effect drops `mem` relative to sys_read/write because sys_close does not touch user memory; sysreg + fs stay per syscall_shim.pdx sys_close. Shell consumers: exec cleanup of open fds prior to sys_execve (ENH-005) and Pds body-file close after header parse (ENH-005). Leaf function.",
       block: {
-        mov rax, 3;
+        mov rax, SYS_CLOSE;
         syscall;
         ret
       }
@@ -271,40 +199,15 @@ module Syscall = structure {
   // ==========================================================================
   // sys_yield() -> u64
   //
-  // Voluntary CPU release (cooperative multitasking hint). Returns
-  // 0 (YIELD_OK) or 1 (YIELD_NOOP: pick_next selected the same TCB)
-  // on success, or a negative errno / -ENOSYS while the kernel-side
-  // dispatch arm for sysno 5 is unwired. Arity 0 -- no SysV args, no
-  // shuffle.
-  //
-  // Consumer at v2.0: the LineReader's KIND_TTY(read) migration
-  // (shell#46) will wrap the seam's TTY_READ_EMPTY (0xFFFFEC35)
-  // branch in a `sys_yield; jmp poll_top` loop so the caller's
-  // blocking-read contract is preserved (see
-  // design/architecture.md §3.3 pseudocode block). Until #46 lands
-  // the wrapper is unused; the floor addition here (#47) is the
-  // dependency #46 step 3 blocks on.
-  //
-  // Kernel body: paideia-os `src/kernel/core/sched/yield.pdx`
-  // `sched_yield`. Today the syscall dispatcher (paideia-os
-  // src/kernel/core/syscall/dispatch.pdx) does NOT carry a
-  // `cmp rdi, 5; je dispatch_yield` arm, so a direct syscall with
-  // rax=5 falls through to `dispatch_enosys` (-ENOSYS). The paired
-  // kernel-side landing is expected to wire dispatch to a leaf
-  // wrapper that tail-calls `sched_yield` -- see the R13 legacy
-  // `sys_yield` (paideia-os design/audit/entries/r13-m5-003-
-  // syscall-table.md row 1) for the canonical shape (Rev-1 dropped
-  // the R13 assignment during the R17 SC+ freeze because no caller
-  // existed; the #46 seam is that caller, and the shell#47 wrapper
-  // reserves the shell's slot at the ID design/architecture.md §3.3
-  // named).
+  // Gives up the CPU; the kernel's sched_yield answers 0. Consumer:
+  // kind_tty_read_one's TTY_READ_EMPTY retry loop (shell#46/#47).
   // ==========================================================================
   pub let sys_yield : () -> u64 !{sysreg} @{sched} =
     fn () -> unsafe {
       effects: {sysreg}, capabilities: {sched},
-      justification: "shell.ENH-001 extension (#47): SC+ ID 5 wrapper. Arity 0 -- no SysV args, no arg shuffle. Kernel body at paideia-os src/kernel/core/sched/yield.pdx `sched_yield` (landed R10-m3-002 / R9-m3-003 refactor); the kernel-side dispatcher arm for sysno 5 is expected to land alongside shell#46's KIND_TTY(read) seam migration so the wrapper's first in-tree caller (the TTY_READ_EMPTY yield-and-retry loop inside `lr_read_one_byte`) exercises a real handler. Effect and capability set match the R13 legacy sys_yield ({sysreg} + @{sched}) and the kernel-side KIND_SCHED_CTX OP_YIELD posture (paideia-os src/kernel/core/cap/kind_sched.pdx `kind_sched_invoke`): sysreg for SYSCALL itself, @{sched} because the handler tail-calls into sched_pick_next / sched_switch. No `mem` effect -- yield touches no user memory. Leaf function; SYSCALL clobbers rcx/r11 (both SysV caller-save, harmless to the wrapper's siblings). Provenance for SC+ ID 5: design/architecture.md §3.3 (this repo) names sys_yield at ID 5 as the standard hook for the KIND_TTY(read) seam's blocking-read contract preservation; paideia-os design/user/syscall-table.md carries no row at ID 5 today, so #47 reserves the shell-visible slot ahead of the kernel dispatch wiring (matches ENH-001's floor-first / consumer-later staging pattern -- see sibling sys_execve/sys_wait4 landing which preceded ENH-005's exec-path caller by one issue).",
+      justification: "shell#47: the TTY_READ_EMPTY retry loop yields here so a polled read does not spin. Until paideia-os#2814 this issued sysno 5, which the kernel never dispatched, so every call returned -ENOSYS without yielding.",
       block: {
-        mov rax, 5;
+        mov rax, SYS_SCHED_YIELD;
         syscall;
         ret
       }
@@ -360,7 +263,7 @@ module Syscall = structure {
       effects: {mem, sysreg}, capabilities: {sched, mem},
       justification: "shell#44: SC+ ID 56 wrapper. Arity 0 -- no arg shuffle. Kernel body at paideia-os src/kernel/core/syscall/handlers/sys_fork.pdx (landed R15-M6-003 #554; child-schedule materialisation R17-M0-724-D6 #724). Return convention: parent gets child pid in rax (u32 zero-extended); child gets 0 in rax (materialised by sys_fork_child_landing on the child's first schedule); either side gets a negative errno (-EAGAIN 0xFFFFFFFFFFFFFFF5 on pid-pool/aspace_create OOM; -ENOMEM 0xFFFFFFFFFFFFFFF4 on cow-clone leaf OOM). Effect + capability set matches paideia-os syscall_shim.pdx sys_fork byte-for-byte: {mem, sysreg} for the SYSCALL + the copy-on-write PTE walk; @{sched, mem} for runqueue enqueue + aspace duplication. `fs` deliberately absent -- fork copies the fd table (32 qwords) and refcount-holds the inherited vnodes but issues no VFS walk. Sole shell consumer at shell#44: exec_spawn_and_wait's fork-before-exec head (retires the ENH-005 §FORK GAP by making sys_wait4 structurally reachable on the parent timeline; child branch execs, parent branch waits + closes the audit record). Leaf function; syscall clobbers rcx/r11 (both SysV caller-save, harmless). Labels: none (linear body).",
       block: {
-        mov rax, 56;
+        mov rax, SYS_FORK;
         syscall;
         ret
       }
@@ -385,7 +288,7 @@ module Syscall = structure {
       effects: {mem, sysreg}, capabilities: {sched, mem},
       justification: "shell.ENH-001 (#28): SC+ ID 59 wrapper. SysV rdi/rsi/rdx pass through (arity 3). Kernel body at paideia-os src/kernel/core/syscall/handlers/sys_execve_shim.pdx (landed R15.M6, argv/envp marshalling completed R62 per design/user/execve-abi.md). Effect and capability set match syscall_shim.pdx sys_execve: {mem, sysreg} for SYSCALL + argv/envp marshalling on the way in, @{sched, mem} because execve replaces the address space (mem cap) and reschedules the child image (sched cap). The wrapper does not return on the success path -- the kernel loads the new ELF's _start and control never comes back to the caller; the negative-errno path DOES return (bad path, bad argv, etc.) so the wrapper is still typed as `-> u64`. Sole shell consumer at v2.0: exec_spawn_and_wait's post-narrow-caps invocation (ENH-005). Leaf function.",
       block: {
-        mov rax, 59;
+        mov rax, SYS_EXECVE;
         syscall;
         ret
       }
@@ -405,7 +308,7 @@ module Syscall = structure {
       effects: {sysreg}, capabilities: {sched},
       justification: "shell.ENH-001 (#28): SC+ ID 60 wrapper. SysV rdi passes through (arity 1). Kernel body at paideia-os src/kernel/core/syscall/handlers/sys_exit.pdx (landed R15.M4-003 #537). Effect and capability set match syscall_shim.pdx sys_exit: sysreg + @{sched} (task teardown reschedules; no user-memory touch). sys_exit does not return; the wrapper's `ret` is unreachable at run time and exists only to satisfy paideia-as's function-shape checker (every function must end in a return-shaped terminator). Sole shell consumer at v2.0: Shell::shell_main's EOF branch (ENH-006). Leaf function.",
       block: {
-        mov rax, 60;
+        mov rax, SYS_EXIT;
         syscall;
         ret
       }
@@ -428,7 +331,7 @@ module Syscall = structure {
       justification: "shell.ENH-001 (#28): SC+ ID 61 wrapper. SysV rdi/rsi/rdx/rcx must be shuffled to SYSCALL rdi/rsi/rdx/r10 -- SYSCALL clobbers rcx as the return-address slot, so arg3 lives in r10 on the raw entry side (Linux SYSCALL convention, paideia-os matches). The `mov r10, rcx` prefix is safe at wrapper entry: rcx has not yet been touched by anything, and the caller passes it verbatim per SysV. Kernel body at paideia-os src/kernel/core/syscall/handlers/sys_wait.pdx (landed R15.M6). Effect and capability set match syscall_shim.pdx sys_wait4: {mem, sysreg} + @{sched}; the mem effect covers the kernel writing wstatus/rusage back to the caller's buffers. Sole shell consumer at v2.0: exec_spawn_and_wait's blocking wait after execve (ENH-005). Leaf function. Labels: none.",
       block: {
         mov r10, rcx;
-        mov rax, 61;
+        mov rax, SYS_WAIT4;
         syscall;
         ret
       }
@@ -475,7 +378,7 @@ module Syscall = structure {
       effects: {mem, sysreg}, capabilities: {fs},
       justification: "shell#29-help: SC+ ID 78 wrapper. SysV rdi/rsi/rdx pass through unchanged to SYSCALL rdi/rsi/rdx (arity 3 < 4; no r10 shuffle needed). Kernel body at paideia-os src/kernel/core/syscall/sys_getdents.pdx (landed R56.M3-003; the caller-side pattern in postui-os-semsend/src/user/ls.pdx has exercised it in ring-3 since R57.M4-001). Effect and capability set match syscall_shim.pdx sys_getdents byte-for-byte: {mem, sysreg} for SYSCALL + the kernel writing at most `nbytes` into the caller's buf, @{fs} because the syscall walks a VFS vnode's directory table. Sole shell consumer at this landing: bi_help's /bin auto-enumeration (Builtins module), which opens /bin O_RDONLY, calls sys_getdents in a loop until either name_len==0 terminator or rax==0 drain, then sys_close. Record layout (12-byte header, u16 name_len at +8, name at +12, terminator when name_len==0) matches the ls.pdx walk pattern. Leaf function; SYSCALL clobbers rcx/r11 (both SysV caller-save, harmless). Labels: none (linear body).",
       block: {
-        mov rax, 78;
+        mov rax, SYS_GETDENTS;
         syscall;
         ret
       }
@@ -498,7 +401,7 @@ module Syscall = structure {
       effects: {mem, sysreg}, capabilities: {fs},
       justification: "shell.ENH-001 (#28): SC+ ID 85 wrapper. SysV rdi/rsi pass through (arity 2). Kernel body at paideia-os src/kernel/core/syscall/handlers/sys_chdir.pdx (landed R86.M1-002 paideia-os #1959). Effect and capability set match syscall_shim.pdx sys_chdir: {mem, sysreg} + @{fs}; the mem effect covers the kernel's walker read of the path buffer. Sole shell consumer at v2.0: builtin `cd` (ENH-004) -- the monorepo's `cd_builtin` already calls sys_chdir directly at src/user/dispatch.pdx:27, so the shell's builtin body will be a straight port. `path_len_hint = 255` is the standard walker CAP. Leaf function.",
       block: {
-        mov rax, 85;
+        mov rax, SYS_CHDIR;
         syscall;
         ret
       }
@@ -528,7 +431,7 @@ module Syscall = structure {
       effects: {mem, sysreg}, capabilities: {fs},
       justification: "shell.ENH-001 (#28): SC+ ID 86 wrapper. SysV rdi/rsi pass through (arity 2). Kernel body at paideia-os src/kernel/core/syscall/handlers/sys_getcwd.pdx (landed R86.M1-003 paideia-os #1960). Effect and capability set match syscall_shim.pdx sys_getcwd: {mem, sysreg} + @{fs}; the mem effect covers the kernel writing at most `cap` bytes into the caller's buf ending in NUL. Two shell consumers at v2.0: builtin `pwd` (ENH-004) and the prompt render's cwd component (ENH-006 -- the shell prompt at v2.0 renders `<cwd> $ ` per README, so the run loop calls sys_getcwd once per prompt). Leaf function.",
       block: {
-        mov rax, 86;
+        mov rax, SYS_GETCWD;
         syscall;
         ret
       }
@@ -568,7 +471,7 @@ module Syscall = structure {
       effects: {mem, sysreg}, capabilities: {sched},
       justification: "shell#23 / shell#22 (partial): SC+ ID 95 wrapper. SysV rdi/rsi pass through unchanged to SYSCALL rdi/rsi (arity 2 < 4; no r10 shuffle needed). Kernel body at paideia-os src/kernel/core/syscall/handlers/sys_kill.pdx (landed R73.M1-001, paideia-os #1938, closed 2026-08). Accepts SIGSTOP=19 and SIGCONT=18 at this landing; any other signum returns -EINVAL. -ESRCH for pid not live in _pid_table. Effect/cap set matches syscall_shim.pdx sys_kill: {mem, sysreg} for the _pid_table load + task state-field write; @{sched} for the runq_dequeue (SIGSTOP RUNNABLE arm) / sched_wake (SIGCONT STOPPED arm) tail-calls into the scheduler. Shell consumers: bi_bg (SIGCONT for backgrounded stopped job; shell#23), bi_fg (SIGCONT + sys_wait4 for reattach; shell#23). ^Z-in-raw-mode (shell#22) requires sys_sigaction (kernel) or a non-blocking sys_wait4 the shell can interrupt; both are gaps documented in design/architecture.md §4.5. Leaf function; SYSCALL clobbers rcx/r11 (both SysV caller-save, harmless). Labels: none.",
       block: {
-        mov rax, 95;
+        mov rax, SYS_KILL;
         syscall;
         ret
       }
@@ -606,55 +509,7 @@ module Syscall = structure {
       effects: {sysreg}, capabilities: {cap},
       justification: "shell#46: SC+ ID 4 wrapper (R13 legacy, still frozen in paideia-os dispatch_cap_invoke). SysV rdi/rsi pass through unchanged to SYSCALL rdi/rsi (arity 2 < 4; no r10 shuffle). Kernel body at paideia-os src/kernel/core/cap/invoke.pdx cap_invoke -> cap_invoke_dispatch, which loads the cap_table row at `slot` and delegates to the per-kind handler with op_arg carried as the handler's own third SysV arg (rdx). Matches syscall_shim.pdx sys_cap_invoke byte-for-byte. Sole shell consumer at this landing: LineReader::kind_tty_read_one, which invokes KIND_TTY op 6 (TTY_OP_READ, paideia-os src/kernel/core/cap/kind_tty.pdx) and interprets the kernel's per-op return convention itself (0..255 byte value, or TTY_READ_EMPTY 0xFFFFEC35) -- this trampoline is a pure pass-through and does not interpret the return value. Effect/cap set {sysreg} @{cap} matches the R13-era wrapper; the invoked kind's own effects (mem for TTY's ring read, etc.) propagate through the call graph at the kernel handler's own annotation, not redeclared here. Leaf function; SYSCALL clobbers rcx/r11 (both SysV caller-save, harmless). Labels: none.",
       block: {
-        mov rax, 4;
-        syscall;
-        ret
-      }
-    }
-
-  // ==========================================================================
-  // sys_sigaction(signum, handler_va, old_handler_out_va) -> u64   (#2454)
-  //
-  // Installs a signal handler for `signum`. Sole shell consumer at this
-  // Wave: shell#2454's SIGINT (Ctrl-C) no-op handler install so an
-  // aborted foreground child does not also take the shell down with
-  // it. See paideia-os src/user/syscall_shim.pdx sys_sigaction (same
-  // SC+ ID 117, added in the same Wave U landing) for the full
-  // floor-only-landing rationale (no kernel dispatch arm exists yet).
-  //
-  // ARITY 3 -- SysV rdi/rsi/rdx -> SYSCALL rdi/rsi/rdx (no shuffle).
-  // ==========================================================================
-  pub let sys_sigaction : (u64, u64, u64) -> u64 !{mem, sysreg} @{sched} =
-    fn (signum: u64) (handler_va: u64) (old_handler_out_va: u64) -> unsafe {
-      effects: {mem, sysreg}, capabilities: {sched},
-      justification: "shell#2454: SC+ ID 117 wrapper, matching paideia-os syscall_shim.pdx sys_sigaction byte-for-byte (same Wave U landing shifted this off the issue-requested 13, which collides with SYS_DMESG). SysV rdi/rsi/rdx pass through (arity 3 < 4). Sole shell consumer: bi-level SIGINT install at shell startup so Ctrl-C during a foreground child's run does not deliver a fatal default disposition to the shell task itself. Floor-only landing: no kernel dispatch arm exists yet for sysno 117, so a caller observes -ENOSYS until a follow-up wires dispatch_sigaction + a per-task disposition table. Leaf function; SYSCALL clobbers rcx/r11 (both SysV caller-save, harmless). Labels: none.",
-      block: {
-        mov rax, 117;
-        syscall;
-        ret
-      }
-    }
-
-  // ==========================================================================
-  // sys_exec_reconcile_caps(child_pid, child_caps_decl_ptr, child_caps_decl_len) -> u64   (shell#39)
-  //
-  // Userspace trampoline over the already-landed kernel substrate
-  // (paideia-os R90-XREPO.013.M0-001, src/kernel/core/cap/reconcile.pdx
-  // cap_reconcile_at_exec). Returns the reconciled cap-set count for
-  // the just-exec'd child, or a negative errno. Sole consumer:
-  // exec_spawn_and_wait's post-wait4 publish step (src/exec.pdx),
-  // replacing the stubbed count that step previously synthesized.
-  //
-  // ARITY 3 -- SysV rdi/rsi/rdx -> SYSCALL rdi/rsi/rdx (no shuffle).
-  // Matches paideia-os syscall_shim.pdx sys_exec_reconcile_caps (same
-  // SC+ ID 118, added in the same Wave U landing) byte-for-byte.
-  // ==========================================================================
-  pub let sys_exec_reconcile_caps : (u64, u64, u64) -> u64 !{mem, sysreg} @{cap} =
-    fn (child_pid: u64) (child_caps_decl_ptr: u64) (child_caps_decl_len: u64) -> unsafe {
-      effects: {mem, sysreg}, capabilities: {cap},
-      justification: "shell#39 (R90-XREPO.013.M2-001): SC+ ID 118 wrapper, matching paideia-os syscall_shim.pdx sys_exec_reconcile_caps byte-for-byte (same Wave U landing shifted this off the issue-requested 96, which collides with sys_sendto). SysV rdi/rsi/rdx pass through (arity 3 < 4). Kernel body at paideia-os src/kernel/core/cap/reconcile.pdx cap_reconcile_at_exec, landed at R90-XREPO.013.M0-001 -- only the SC+ ID allocation + userspace wrapper were pending, which is exactly what this landing supplies. Sole shell consumer: exec_spawn_and_wait's parent-branch publish step, called with (child_pid, child's caps.decl blob ptr, len) after a successful wait4 reap and before the ex_fp_reconcile fingerprint emission. `cap` capability because the body walks / narrows the child task's cap_table against its declared manifest. Floor-only in the sense that sysno 118's kernel dispatch arm is a follow-up (design/architecture.md style staging, matching sys_yield's own precedent) -- until it lands, this wrapper returns -ENOSYS and the call site's existing stub-count fallback stays load-bearing. Leaf function; SYSCALL clobbers rcx/r11 (both SysV caller-save, harmless). Labels: none.",
-      block: {
-        mov rax, 118;
+        mov rax, SYS_CAP_INVOKE;
         syscall;
         ret
       }

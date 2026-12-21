@@ -33,6 +33,25 @@ resolve_paideia_as() {
     return 1
 }
 
+# KernelIface, the kernel interface the Syscall wrappers name: $PAIDEIA_KERNEL_IFACE, the paideia-os checkout
+# holding this repository, a sibling checkout, then the checkout the resolved paideia-as belongs to
+# (<checkout>/tools/paideia-as/target/release/paideia-as). No per-user path is assumed.
+resolve_kernel_iface() {
+    rel="tools/user/kernel-iface/src/kernel_iface.pdx"
+    if [ -n "${PAIDEIA_KERNEL_IFACE:-}" ]; then
+        [ -f "$PAIDEIA_KERNEL_IFACE" ] && { echo "$PAIDEIA_KERNEL_IFACE"; return; }
+        return 1
+    fi
+    super="$(git rev-parse --show-superproject-working-tree 2>/dev/null || true)"
+    pa_root="$(cd "$(dirname "$PA")/../../../.." 2>/dev/null && pwd || true)"
+    for root in ${super:+"$super"} "../paideia-os" ${pa_root:+"$pa_root"}; do
+        if [ -f "$root/$rel" ]; then
+            echo "$root/$rel"; return
+        fi
+    done
+    return 1
+}
+
 version_ge() {
     # $1 = have, $2 = want ; returns 0 if have >= want
     printf '%s\n%s\n' "$2" "$1" | sort -V -C
@@ -77,6 +96,18 @@ if [ -d tests ]; then
     done
 fi
 
+KIF="$(resolve_kernel_iface || true)"
+if [ -z "$KIF" ]; then
+    echo "[build] FAIL: kernel_iface.pdx not found. Set PAIDEIA_KERNEL_IFACE=<path>/tools/user/kernel-iface/src/kernel_iface.pdx," >&2
+    echo "[build]       or build from a paideia-os checkout (as its submodule, or a sibling ../paideia-os)." >&2
+    exit 2
+fi
+mkdir -p "$BUILD_DIR/kernel-iface"
+COUNT=$((COUNT + 1))
+if ! "$PA" build --emit elf64 "$KIF" -o "$BUILD_DIR/kernel-iface/kernel_iface.o" 2>&1; then
+    FAIL=$((FAIL + 1))
+fi
+
 echo "[build] $COUNT source(s), $FAIL failure(s)"
 [ "$FAIL" -eq 0 ] || exit 1
 echo "[build] OK"
@@ -94,7 +125,7 @@ if [ "$FAIL" -eq 0 ] && [ "${#OWN_OBJECTS[@]}" -gt 0 ]; then
     ld -nostdlib --warn-common --fatal-warnings --gc-sections -z noexecstack \
         -T link.ld \
         -o "$BUILD_DIR/shell.elf" \
-        "${OWN_OBJECTS[@]}"
+        "${OWN_OBJECTS[@]}" "$BUILD_DIR/kernel-iface/kernel_iface.o"
     echo "[link] OK -> $BUILD_DIR/shell.elf"
 
     objcopy -O binary "$BUILD_DIR/shell.elf" "$BUILD_DIR/shell.bin"
